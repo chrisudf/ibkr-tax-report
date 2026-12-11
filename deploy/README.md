@@ -153,8 +153,10 @@ credentials with every request, including the JavaScript `fetch` calls.
 
 ## RBA rate table
 
-The image contains `data/rba_f11.csv` as of its build. The app refreshes it
-in place, without a restart:
+The image contains `data/rba_f11.csv` (RBA table F11.1, from 2023) as of its
+build, and `data/rba_f11_hist.csv` (1983 to 2022), which never changes. The app
+reads the two as one table and refreshes the F11.1 part in place, without a
+restart:
 
 - 60 seconds after start, then every 24 hours
   (`IBKR_TAX_RBA_REFRESH_HOURS`), it downloads
@@ -169,8 +171,8 @@ in place, without a restart:
   instead of a day. Daily, because a leg dated after the table's last day
   (other than the weekend straight after it) stops a run: a user uploading a
   statement that ended yesterday needs yesterday's rates.
-- `/healthz` shows `rba.last` (last date covered), `rba.source` and
-  `rba.last_outcome`.
+- `/healthz` shows `rba.first` and `rba.last` (the dates covered: `first` is
+  1983-12-12, from the history), `rba.source` and `rba.last_outcome`.
 
 After a restart `/rba` is empty, so the app starts from the image's table and
 refreshes a minute later. To move the bundled table forward, run

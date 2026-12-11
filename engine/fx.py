@@ -8,6 +8,12 @@ foreign units, so AUD amount = foreign amount / rate.
 For non-trading days (weekends, public holidays) we fall back to the most
 recent prior published rate, consistent with ATO guidance to use the rate
 "on the day" or the nearest available.
+
+Two bundled files make one table:
+  HIST_FILE  rates from the float (12 December 1983) to 30 December 2022, built
+             once from the RBA's historical daily spreadsheets by rba_history.py;
+  DATA_FILE  the RBA's current F11.1 file (from 3 January 2023), kept fresh by
+             rba_refresh.py.
 """
 from __future__ import annotations
 
@@ -15,8 +21,9 @@ import csv
 import os
 from datetime import date, datetime, timedelta
 
-DATA_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                         "data", "rba_f11.csv")
+_DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+DATA_FILE = os.path.join(_DATA_DIR, "rba_f11.csv")
+HIST_FILE = os.path.join(_DATA_DIR, "rba_f11_hist.csv")
 
 # Map F11.1 column headers to ISO currency codes.
 _HEADER_TO_CCY = {
@@ -36,14 +43,21 @@ class FxError(Exception):
 
 
 class RbaRates:
-    """Daily AUD/foreign rates from one or more RBA F11.1 CSV files."""
+    """Daily AUD/foreign rates from one or more RBA F11.1 CSV files. By
+    default the bundled history followed by the bundled current file; where
+    files share a date, the later file's rate wins."""
 
     def __init__(self, paths: list[str] | None = None):
         self.rates: dict[str, dict[date, float]] = {}
         self.last_date: dict[str, date] = {}
         self.first_date: dict[str, date] = {}
-        for p in (paths or [DATA_FILE]):
+        for p in (paths or [HIST_FILE, DATA_FILE]):
             self._load(p)
+
+    @classmethod
+    def with_history(cls, current: str) -> "RbaRates":
+        """The bundled history followed by `current`, an F11.1 file."""
+        return cls([HIST_FILE, current])
 
     def _load(self, path: str) -> None:
         with open(path, encoding="utf-8-sig", newline="") as fh:
@@ -77,12 +91,19 @@ class RbaRates:
         table = self.rates.get(ccy)
         if not table:
             raise FxError(f"no RBA rate series for {ccy}")
+        first = self.first_date[ccy]
+        if d < first:
+            raise FxError(f"no RBA {ccy} rate for {d}: the RBA's {ccy} series starts {first}")
         last = self.last_date[ccy]
         # Past the end of the table the last rate may already have been followed
         # by another: only a weekend straight after it is safe, as none is
         # published then. Anything else is extrapolation, which this never does.
         if d > last and any((last + timedelta(days=k)).weekday() < 5
                             for k in range(1, (d - last).days + 1)):
+            if (max(self.last_date.values()) - last).days > MAX_BACKTRACK_DAYS:
+                # the table goes on without it: the RBA dropped the currency
+                # (AED after November 2020, ZAR after November 2014)
+                raise FxError(f"no RBA {ccy} rate for {d}: the RBA published none after {last}")
             raise FxError(f"no RBA {ccy} rate for {d}: the rate table ends {last}. Refresh "
                           "the RBA table (see the README, 'RBA exchange rates').")
         dd = d

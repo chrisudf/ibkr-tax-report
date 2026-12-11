@@ -1,5 +1,6 @@
 """Engine unit tests. Scenarios are built with the demo statement builder;
-FX uses the bundled RBA table, so all synthetic dates stay within 2023-2026."""
+FX uses the bundled RBA tables, so all synthetic dates stay within the RBA's
+coverage (12 December 1983 to the end of data/rba_f11.csv)."""
 import datetime as dt
 
 import pytest
@@ -1256,6 +1257,47 @@ def test_no_rate_past_the_end_of_the_table_except_a_weekend(tmp_path):
     with pytest.raises(FxError, match="the rate table ends 2023-01-06"):
         table.rate("USD", dt.date(2023, 1, 9))                        # Monday
     assert table.rate("USD", dt.date(2023, 1, 5)) == (0.681, dt.date(2023, 1, 5))
+
+
+def test_rba_history_reaches_back_to_the_float():
+    """F11.1 starts in 2023; the bundled history goes back to the day the dollar
+    floated. Each series starts where the RBA's does, and a currency the RBA
+    stopped publishing says so rather than asking for a refresh."""
+    from engine.fx import FxError
+    assert FX.coverage("USD")[0] == dt.date(1983, 12, 12)
+    assert FX.rate("USD", dt.date(2019, 8, 1)) == (0.6851, dt.date(2019, 8, 1))
+    # the New Year holiday bridges the history (Fri 30 Dec) and F11.1 (Tue 3 Jan)
+    assert FX.rate("USD", dt.date(2023, 1, 2)) == (0.6775, dt.date(2022, 12, 30))
+    # a day the spreadsheets mark "N/A" (or "Closed", or hold a 0) has no rate
+    assert FX.rate("USD", dt.date(2015, 5, 25)) == (0.7923, dt.date(2015, 5, 22))
+    assert FX.rate("TWD", dt.date(1991, 9, 9)) == (20.87, dt.date(1991, 9, 6))
+    with pytest.raises(FxError, match="the RBA's USD series starts 1983-12-12"):
+        FX.rate("USD", dt.date(1983, 12, 9))
+    with pytest.raises(FxError, match="the RBA's EUR series starts 1999-01-04"):
+        FX.rate("EUR", dt.date(1998, 12, 31))
+    with pytest.raises(FxError, match="the RBA published none after 2020-11-30"):
+        FX.rate("AED", dt.date(2023, 3, 1))
+
+
+def test_parcel_bought_before_2023_is_translated_at_its_own_date():
+    """Bought in 2019, sold in FY2025-26: the cost leg takes the RBA rate of
+    the purchase day from the history; the discount applies."""
+    fy20 = statement("July 1, 2019 - June 30, 2020", "x", trades=[
+        trade("Stocks", "OLDX", "2019-08-01, 10:00:00", 100, -5000, -1, code="O")],
+        prior_positions=[])
+    fy26 = statement("July 1, 2025 - June 30, 2026", "x", trades=[
+        trade("Stocks", "OLDX", "2026-02-02, 10:00:00", -100, 9000, -1,
+              basis="-5001", rpl="3998", code="C")],
+        prior_positions=[("Stocks", "OLDX", 100)])
+    st = merge_statements([parse_statement(fy20, "fy20.csv"), parse_statement(fy26, "fy26.csv")])
+    rep = compute_tax_report(st, Options(fy_end_year=2026), FX)
+    (lot,) = rep["closed_lots"]
+    assert (lot["open_date"], lot["open_fx"]) == ("2019-08-01", 0.6851)
+    assert lot["discount_eligible"] == "Y"
+    close_fx = FX.rate("USD", dt.date(2026, 2, 2))[0]
+    assert lot["close_fx"] == close_fx
+    assert lot["gain_aud"] == pytest.approx(8999 / close_fx - 5001 / 0.6851, abs=0.01)
+    assert "coverage 1983-12-12 to" in rep["meta"]["fx_source"]
 
 
 def test_carry_forward_is_the_parcels_held_at_30_june():
