@@ -186,6 +186,58 @@ def test_load_best_prefers_valid_newer_copy(tmp_path):
     assert src == "bundled table"
 
 
+# ---------------------------------------------------------------- with the history
+
+
+def test_candidate_sits_on_the_bundled_history(tmp_path):
+    p = tmp_path / "d.csv"
+    p.write_bytes(f11(10))
+    cand = rba_refresh.load_candidate(str(p))
+    assert cand.coverage("USD") == (date(1983, 12, 12), date(2023, 1, 16))
+    assert cand.rate("USD", date(2019, 8, 1)) == (0.6851, date(2019, 8, 1))
+
+
+def test_download_without_rates_is_rejected_despite_the_history(tmp_path):
+    for i, data in enumerate([b"", b"<html><body>Access Denied</body></html>",
+                              b"Title,A$1=EUR\r\n03-Jan-2023,0.64\r\n"]):
+        p = tmp_path / f"{i}.csv"
+        p.write_bytes(data)
+        with pytest.raises(Rejected, match="no USD series in the download"):
+            rba_refresh.load_candidate(str(p))
+
+
+def test_download_that_drops_its_first_dates_is_rejected(tmp_path):
+    """Should the RBA move F11.1's start forward, the dates it drops are still
+    in the table in use: the overlap rule refuses the download."""
+    p = tmp_path / "in-use.csv"
+    p.write_bytes(f11(10))
+    current = rba_refresh.load_candidate(str(p))
+    out = rba_refresh.refresh(current, str(tmp_path / "dest.csv"),
+                              lambda: f11(15, start=date(2023, 1, 5)))
+    assert out.status == "rejected"
+    assert "on 2023-01-03 is" in out.detail and "None in the download" in out.detail
+    assert not (tmp_path / "dest.csv").exists()
+
+
+def test_load_best_keeps_the_history(tmp_path):
+    bundled = tmp_path / "bundled.csv"
+    bundled.write_bytes(f11(10))
+    newer = tmp_path / "newer.csv"
+    newer.write_bytes(f11(12))
+    for refreshed in (str(newer), None):
+        fx, _ = rba_refresh.load_best(str(bundled), refreshed)
+        assert fx.coverage("USD")[0] == date(1983, 12, 12)
+
+
+def test_bundled_tables_refresh_against_themselves(tmp_path):
+    """The real bundle as the hosted app loads it: history plus F11.1."""
+    current = RbaRates()
+    with open(DATA_FILE, "rb") as fh:
+        data = fh.read()
+    out = rba_refresh.refresh(current, str(tmp_path / "dest.csv"), lambda: data)
+    assert out.status == "unchanged", out.detail
+
+
 # ---------------------------------------------------------------- in the app
 
 
@@ -207,6 +259,9 @@ def test_app_hot_swaps_a_validated_table(app_with_small_table):
     assert h["last"] == "2023-01-18" and h["last_outcome"].startswith("updated")
     assert "18 Jan 2023" in client.get("/").get_data(as_text=True)
     assert os.path.exists(os.path.join(app_module.SETTINGS.rba_dir, "rba_f11.csv"))
+    # the swapped-in table keeps the history under the new F11.1 rows
+    assert h["first"] == "1983-12-12"
+    assert app_module.get_fx().rate("USD", date(2019, 8, 1)) == (0.6851, date(2019, 8, 1))
 
 
 def test_app_keeps_old_table_when_refresh_is_rejected(app_with_small_table, caplog):

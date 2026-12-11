@@ -7,9 +7,13 @@ A freshly downloaded copy replaces the table in use only if it
   3. agrees row for row with the table in use wherever the two overlap
      (same dates, same rates, every currency).
 
-Anything else keeps the table in use and reports why. The RBA's current file
-is a rolling window starting in 2023; if it ever moves its start forward,
-rule 2 refuses it rather than silently losing the older rates.
+Anything else keeps the table in use and reports why. Both sides of the
+comparison sit on top of the same bundled history (engine.fx HIST_FILE, rates
+before 2023), so in practice rules 2 and 3 compare the F11.1 parts. The RBA's
+current file is a rolling window starting in 2023; if it ever moves its start
+forward, the rates it drops are missing from the overlap and rule 3 refuses it
+rather than silently losing them (rba_history.py says how to move them into
+the history instead).
 
     python rba_refresh.py        # refresh data/rba_f11.csv in place
 
@@ -89,10 +93,17 @@ def compare(current: RbaRates, candidate: RbaRates) -> str:
 
 
 def load_candidate(path: str) -> RbaRates:
+    """The F11.1 file at `path` on top of the bundled history, to compare like
+    with like against the table in use. The file must carry USD rates of its
+    own: an empty or truncated download is not made valid by the history."""
     try:
-        return RbaRates([path])
+        own = RbaRates([path])
+        merged = RbaRates.with_history(path)
     except Exception as e:  # FxError, ValueError from float(), UnicodeDecodeError, ...
         raise Rejected(f"could not be parsed as RBA F11.1 ({type(e).__name__}: {e})") from None
+    if "USD" not in own.rates:
+        raise Rejected("no USD series in the download")
+    return merged
 
 
 def refresh(current: RbaRates, dest: str, fetch_fn=fetch) -> Outcome:
@@ -131,8 +142,9 @@ def refresh(current: RbaRates, dest: str, fetch_fn=fetch) -> Outcome:
 
 def load_best(bundled: str, refreshed: str | None) -> tuple[RbaRates, str]:
     """The rate table to start with: the refreshed copy if it validates
-    against the bundled one and is newer, else the bundled one."""
-    base = RbaRates([bundled])
+    against the bundled one and is newer, else the bundled one. Either way on
+    top of the bundled history."""
+    base = RbaRates.with_history(bundled)
     if not refreshed or not os.path.exists(refreshed):
         return base, "bundled table"
     try:
@@ -145,7 +157,7 @@ def load_best(bundled: str, refreshed: str | None) -> tuple[RbaRates, str]:
 
 
 def main() -> int:
-    current = RbaRates([DATA_FILE])
+    current = RbaRates.with_history(DATA_FILE)
     outcome = refresh(current, DATA_FILE)
     print(f"{outcome.status}: {outcome.detail}")
     return 0 if outcome.status in ("updated", "unchanged") else 1

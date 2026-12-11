@@ -3,6 +3,27 @@
 Problems met while building and running this tool, what caused them, and what
 we do now. Newest first.
 
+## 2026-12-11 — RBA rates before 2023
+
+- **Test a converter on data whose answer is known.** The RBA publishes daily
+  rates before 2023 only as `.xls` spreadsheets. `rba_history.py` first reads
+  the RBA's spreadsheet of the current period with the same code and compares
+  it with the F11.1 CSV (20,900 values, all equal), then reads its own output
+  back through the engine, before it writes the file.
+- **"No rate" has many spellings.** The spreadsheets mark a day without a rate
+  as `Closed`, `CLOSED`, ` --` or `N/A`, and four times as a rate of 0 (TWD on
+  9 September 1991, SDR in 1994-95), each between two normal days. The known
+  markers become blanks and any other text stops the build; a 0 kept as a rate
+  would divide by zero.
+- **Binary noise is not data.** Some 2010-13 cells hold 6.6754999999999995 for
+  the published 6.6755. Written out with `repr` the noise survives; 12
+  significant digits restore the published figure (rates carry at most 4
+  decimals).
+- **A new layer can switch a safeguard off.** With the history under both
+  tables, the refresh rule "starts no later" can never fire: both start in
+  1983. The overlap rule is what now keeps an F11.1 that moved its start
+  forward from dropping rates, and a test pins that down.
+
 ## 2026-10-16 — the rest of the tax-logic audit
 
 - **IBKR's day is not the calendar day.** It files rows by their US report

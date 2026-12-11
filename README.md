@@ -115,7 +115,7 @@ counts nothing). An assignment is flagged for amending the year the option was
 written, without an amount. The report warns, listing the positions.
 
 Every date in every file must fall inside the bundled RBA rate table, or the
-run stops — see [RBA exchange rates](#rba-exchange-rates-datarba_f11csv).
+run stops — see [RBA exchange rates](#rba-exchange-rates).
 
 ## Exporting from IBKR
 
@@ -206,10 +206,18 @@ web UI's **Try with sample data** button runs these two files:
 The demo files stop at 30 June 2026 while a written NVDA put is still open, so
 the run shows the D2 warning described under file (c).
 
-### RBA exchange rates (`data/rba_f11.csv`)
+### RBA exchange rates
 
-Every leg is translated at the RBA daily rate for its own date, from the
-bundled copy of RBA table F11.1. Its date range is a **hard limit**:
+Every leg is translated at the RBA daily rate for its own date, from two
+bundled files read as one table:
+
+- `data/rba_f11_hist.csv` — **12 December 1983** (the day the dollar floated)
+  **to 30 December 2022**, built from the RBA's historical daily spreadsheets
+  by `rba_history.py`. It never needs refreshing.
+- `data/rba_f11.csv` — the RBA's current table F11.1, **3 January 2023 to
+  14 October 2026** (RBA publication of 14 October 2026). Refresh it as below.
+
+The table's date range is a **hard limit**:
 
 - **What needs a rate is the date of every leg the run translates**, not the
   statement period: trades and income inside the reported year, the purchase
@@ -219,16 +227,18 @@ bundled copy of RBA table F11.1. Its date range is a **hard limit**:
   ends, or a parcel bought years ago, needs a rate as much as a trade in the
   year does. A leg outside the table stops the whole run, with
   `no RBA USD rate for <date>: the rate table ends <last date>` after its end
-  or `no RBA USD rate within 10 days on or before <date>` before its start.
+  or `no RBA USD rate for <date>: the RBA's USD series starts 1983-12-12`
+  before its start.
   Rates are never extrapolated: after the table's last day only the weekend
   straight after it takes that day's rate; inside the table, weekends and
   holidays fall back to the latest published rate within 10 days.
+- Some series start later — EUR in 1999; INR, THB, VND, AED, PGK and ZAR in
+  2010 — and the RBA stopped publishing ZAR in 2014 and AED in 2020. A leg in
+  one of those currencies outside its series stops the run with a message
+  saying so.
 - A file whose period merely ends after the table's last date is fine as long
   as none of those legs do. Keeping the table at least as recent as your latest
   file's end date avoids having to check.
-- The bundled table covers **3 January 2023 – 14 October 2026** (RBA publication
-  of 14 October 2026). The RBA's current F11.1 file starts in 2023; parcels
-  acquired earlier cannot be translated yet (see Limitations).
 
 Refresh it from the RBA when a leg falls after its last date — or simply
 whenever your files end after it:
@@ -246,6 +256,12 @@ without those checks:
 (on Windows PowerShell use `curl.exe`, and `data\rba_f11.csv`). The hosted copy
 runs the validated refresh daily. The report shows the coverage it used
 ("FX source") on every run, and the start page's footer shows it too.
+
+The history file is static. To rebuild it from the RBA's spreadsheets, run
+`pip install xlrd` (the `.xls` reader, used by nothing else) and then
+`.venv/bin/python rba_history.py`. Before writing anything it reads the RBA's
+spreadsheet of the current period with the same code and checks it against
+`data/rba_f11.csv`, value for value.
 
 ### Troubleshooting
 
@@ -272,8 +288,8 @@ runs the validated refresh daily. The report shows the coverage it used
 - **"DIV 775 OPENING BALANCE"** warning. The earliest file starts with foreign
   cash whose history is not uploaded, so it is costed at the RBA rate on that
   day. Upload the earlier years' statements.
-- **`no RBA USD rate within 10 days on or before <date>`.** Refresh the rate
-  table — see [RBA exchange rates](#rba-exchange-rates-datarba_f11csv).
+- **`no RBA USD rate for <date>: the rate table ends <last date>`.** Refresh
+  the rate table — see [RBA exchange rates](#rba-exchange-rates).
 - **macOS: `library load disallowed by system policy` on import.** The folder
   was copied from another machine (AirDrop, a zip download) and macOS flagged
   it, which blocks the ad-hoc-signed C extensions inside `.venv`. Clear the
@@ -372,16 +388,17 @@ runs the validated refresh daily. The report shows the coverage it used
 ```
 app.py            Flask app: local (binds 127.0.0.1) or hosted mode
 rba_refresh.py    validated RBA table refresh (CLI, and the hosted daily job)
+rba_history.py    builds the pre-2023 rate file from the RBA's spreadsheets
 setup.sh          one-shot environment setup (macOS / Linux)
 setup.ps1         one-shot environment setup (Windows)
 cli.py            command-line runner
 engine/parser.py  IBKR multi-section CSV parser (header-name mapped)
-engine/fx.py      RBA F11.1 daily rates
+engine/fx.py      RBA daily rates (history + F11.1)
 engine/cgt.py     FIFO + CGT engine (the tax logic lives here)
 engine/forex.py   Div 775 on foreign-currency cash (FIFO, checked against the Cash Report)
 engine/outputs.py workpaper CSV + ZIP (formula-injection guarded)
 engine/pdf.py     PDF report (reportlab)
-data/rba_f11.csv  bundled RBA F11.1 rate table
+data/             bundled RBA rates: rba_f11_hist.csv (1983-2022), rba_f11.csv (F11.1)
 templates/        start page (local and hosted variants)
 static/           drag & drop frontend (no external dependencies)
 demo/             synthetic demo statements and their generator
@@ -431,10 +448,6 @@ password later.
   and [report](https://github.com/chrisudf/ibkr-tax-report/issues) anything
   odd. The issue tracker is public: describe the problem, or reproduce it with
   the demo files, rather than attaching your statements.
-- Translation needs RBA rates from 3 January 2023 onward (the RBA's current
-  F11.1 file). Parcels acquired before then stop the run; older rates are
-  published by the RBA as separate historical files, which the tool does not
-  read yet.
 - Return-of-capital and similar basis adjustments IBKR applies out-of-band
   surface as annotated cost differences in the reconciliation, not automatic
   adjustments.

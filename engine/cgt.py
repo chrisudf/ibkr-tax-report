@@ -1638,7 +1638,8 @@ def compute_tax_report(stmt: Statement, opts: Options, fx: RbaRates | None = Non
             name=stmt.name, base_currency=stmt.base_currency,
             period=f"{stmt.period_start} to {stmt.period_end}",
             fy=fy_label(opts.fy_end_year), fy_start=str(fy_start), fy_end=str(fy_end),
-            fx_source=f"RBA F11.1 daily, coverage {fx_first} to {fx_last}",
+            fx_source=f"RBA daily rates (F11.1 and historical tables), "
+                      f"coverage {fx_first} to {fx_last}",
         ),
         summary=summary,
         closed_lots=sorted(closed_rows, key=lambda r: (r["close_date"], r["symbol"])),

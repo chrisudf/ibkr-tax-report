@@ -34,8 +34,7 @@ def _run_dir(token):
 
 # ---------------------------------------------------------------- page text
 
-SCOPE = ("Not for traders", "Parcels bought before 2023 are not supported",
-         "USD base-currency", "AUD base-currency accounts are untested")
+SCOPE = ("Not for traders", "USD base-currency", "AUD base-currency accounts are untested")
 
 
 def test_index_local_mode(client):
@@ -47,6 +46,7 @@ def test_index_local_mode(client):
     assert "Sent over HTTPS" not in html
     for s in SCOPE:
         assert s in html
+    assert "before 2023" not in html      # the RBA history reaches back to 1983
     assert "v0.1.0" in html
     assert "https://github.com/chrisudf/ibkr-tax-report/issues" in html
     assert "Strict-Transport-Security" not in r.headers
