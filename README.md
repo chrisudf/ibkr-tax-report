@@ -233,9 +233,12 @@ The table's date range is a **hard limit**:
   straight after it takes that day's rate; inside the table, weekends and
   holidays fall back to the latest published rate within 10 days.
 - Some series start later — EUR in 1999; INR, THB, VND, AED, PGK and ZAR in
-  2010 — and the RBA stopped publishing ZAR in 2014 and AED in 2020. A leg in
-  one of those currencies outside its series stops the run with a message
-  saying so.
+  2010; PHP in December 2013 — and the RBA stopped publishing ZAR in 2014 and
+  AED in 2020. A leg in one of those currencies outside its series stops the
+  run with a message saying so. A few series also have long blank stretches in
+  the RBA's own data (CAD for most of 2023, CHF for 2024, PGK 2022-25, PHP
+  2015-22); a leg there stops the run with
+  `no RBA <currency> rate within 10 days on or before <date>`.
 - A file whose period merely ends after the table's last date is fine as long
   as none of those legs do. Keeping the table at least as recent as your latest
   file's end date avoids having to check.
@@ -290,6 +293,10 @@ spreadsheet of the current period with the same code and checks it against
   day. Upload the earlier years' statements.
 - **`no RBA USD rate for <date>: the rate table ends <last date>`.** Refresh
   the rate table — see [RBA exchange rates](#rba-exchange-rates).
+- **`no RBA <currency> rate within 10 days on or before <date>`.** The RBA
+  published no rate for that currency in the 10 days up to that date (a blank
+  stretch in its own series), so a refresh will not help; see
+  [RBA exchange rates](#rba-exchange-rates).
 - **macOS: `library load disallowed by system policy` on import.** The folder
   was copied from another machine (AirDrop, a zip download) and macOS flagged
   it, which blocks the ad-hoc-signed C extensions inside `.venv`. Clear the

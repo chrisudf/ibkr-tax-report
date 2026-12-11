@@ -266,6 +266,9 @@ def main(argv: list[str] | None = None) -> int:
         src = args.src or tmp
         paths = {n: (os.path.join(src, f"{n}.xls") if args.src else fetch(n, tmp))
                  for n in PERIODS + [CURRENT_XLS]}
+        missing = [p for p in paths.values() if not os.path.isfile(p)]
+        if missing:
+            raise BuildError(f"missing: {', '.join(missing)}")
         header_rows = current_columns()
         columns = [h.strip() for h in header_rows[0][1:]]
         sources = [(n,) + read_xls(paths[n]) for n in PERIODS]
@@ -279,10 +282,10 @@ def main(argv: list[str] | None = None) -> int:
         fh.write(render(rows, header_rows, PERIODS))
     try:
         round_trip = check_round_trip(tmp_out, rows, columns)
-    except BuildError:
-        os.remove(tmp_out)
-        raise
-    os.replace(tmp_out, args.output)
+        os.replace(tmp_out, args.output)
+    finally:
+        if os.path.exists(tmp_out):
+            os.remove(tmp_out)
     usd = columns.index("A$1=USD")
     usd_days = [d for d, v in rows if v[usd] is not None]
     print(f"wrote {args.output}: {len(rows)} dates, USD {usd_days[0]} to {usd_days[-1]}")
