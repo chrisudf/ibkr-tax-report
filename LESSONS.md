@@ -3,6 +3,19 @@
 Problems met while building and running this tool, what caused them, and what
 we do now. Newest first.
 
+## 2026-12-28 — security bump of the hosted image (PR #8)
+
+- **A security release can remove a limit you relied on.** Werkzeug 3.1.9
+  stopped applying `MAX_FORM_MEMORY_SIZE` (500 KB) to urlencoded forms, leaving
+  only the 10 MB request limit. A 10 MB body of `a&a&...` then peaked at
+  488 MB in a container capped at 256 MB. All existing tests passed; reading
+  the release notes and measuring found it. `app.py` now sets the 500 KB limit
+  itself. That also covers chunked bodies (no `Content-Length`), which the old
+  Werkzeug check never did: reading stops at the limit. Tests:
+  `test_large_urlencoded_body_is_refused`, `test_chunked_urlencoded_body_...`.
+- **Flask's test client fills in `Content-Length` for a `BytesIO`.** A "chunked"
+  test has to blank `CONTENT_LENGTH` itself, or it tests the normal path.
+
 ## 2026-12-11 — RBA rates before 2023
 
 - **Test a converter on data whose answer is known.** The RBA publishes daily

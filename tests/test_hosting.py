@@ -286,6 +286,34 @@ def test_full_results_dir_gives_503_and_leaves_nothing(client, monkeypatch):
 # ---------------------------------------------------------------- uploads
 
 
+@pytest.mark.parametrize("path", ["/api/analyze", "/api/demo"])
+def test_large_urlencoded_body_is_refused(client, path):
+    """Werkzeug 3.1.9 dropped its own 500 KB limit for these; parsing 10 MB of
+    "a&a&..." takes more memory than the hosted container has."""
+    r = client.post(path, data=b"a&" * 300_000,   # 600 KB, under the 10 MB request limit
+                    content_type="application/x-www-form-urlencoded")
+    assert r.status_code == 413
+    assert r.get_json()["error"]
+
+
+def test_chunked_urlencoded_body_is_read_only_up_to_the_limit():
+    """Without a Content-Length there is nothing to refuse up front: Werkzeug
+    stops reading at the limit instead."""
+    with app_module.app.test_request_context(
+            "/api/demo", method="POST", input_stream=io.BytesIO(b"a&" * 300_000),
+            content_type="application/x-www-form-urlencoded",
+            environ_overrides={"CONTENT_LENGTH": "", "HTTP_TRANSFER_ENCODING": "chunked",
+                               "wsgi.input_terminated": True}):   # as gunicorn sets it
+        app_module.app.preprocess_request()
+        assert len(app_module.request.form.getlist("a")) == 250_000   # 500 KB of "a&"
+
+
+def test_small_urlencoded_form_still_works(client):
+    r = client.post("/api/demo", data={"entity": "smsf"},
+                    content_type="application/x-www-form-urlencoded")
+    assert r.status_code == 200
+
+
 def test_upload_size_limit_returns_json_413(client, monkeypatch):
     monkeypatch.setitem(app_module.app.config, "MAX_CONTENT_LENGTH", 2000)
     r = client.post("/api/analyze", data={"files": (io.BytesIO(fy26.encode()), "a.csv")},

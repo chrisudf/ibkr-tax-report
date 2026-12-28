@@ -136,6 +136,17 @@ if SETTINGS.proxy_hops:
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=SETTINGS.proxy_hops,
                             x_proto=SETTINGS.proxy_hops)
 
+
+@app.before_request
+def _cap_urlencoded_body():
+    """Files arrive as multipart; a urlencoded body only ever carries a few
+    short fields. Since Werkzeug 3.1.9 such a body is bounded by
+    MAX_CONTENT_LENGTH alone, and parsing 10 MB of "a&a&..." takes ~480 MB,
+    more than the container has. Keep the 500 KB form limit for it."""
+    if request.mimetype == "application/x-www-form-urlencoded":
+        request.max_content_length = min(app.config["MAX_CONTENT_LENGTH"],
+                                         app.config["MAX_FORM_MEMORY_SIZE"])
+
 # ---------------------------------------------------------------- RBA rates
 
 _fx_lock = threading.Lock()
